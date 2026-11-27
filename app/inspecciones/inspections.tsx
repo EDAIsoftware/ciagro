@@ -9,6 +9,7 @@ type St = 'B' | 'R' | 'M' | 'N'
 type Item = { s: St; note?: string; photo?: string }
 type Kind = 'inspeccion' | 'recepcion' | 'taller'
 type Pri = 'A' | 'M' | 'B'
+type Bat = { id: string; vehicle_id: string; photo: string | null; installed_on: string; expires_on: string; brand: string; note: string; created_by_name: string; created_at: string }
 type Work = { id: string; vehicle_id: string; entry_date: string; exit_date: string | null; km: number | null; reason: string; reason_note: string; shop: string; work: string; created_by_name: string; created_at: string }
 type Req = { vehicle_id: string; period: string; requested_by: string; requested_at: string }
 type Obs = { id: string; vehicle_id: string; inspection_id: string; text: string; priority: Pri; photo: string | null; done: boolean; created_at: string }
@@ -382,17 +383,16 @@ function Panel({ readOnly, obs, vs, area, who, onBack, onDone, vehicleId, embedd
 function WorkEdit({ w, closing, onClose, onDone }: { w: Work; closing?: boolean; onClose: () => void; onDone: () => void }) {
   const [exit, setExit] = useState(w.exit_date ?? (closing ? today() : ''))
   const [work, setWork] = useState(w.work)
-  const [shop, setShop] = useState(w.shop)
   const [note, setNote] = useState(w.reason_note)
   const [err, setErr] = useState('')
   async function save() {
     if (exit && exit < w.entry_date) return setErr('La salida no puede ser antes del ingreso.')
-    const { error } = await supabase.from('insp_workshop').update({ exit_date: exit || null, work: work.trim(), shop: shop.trim(), reason_note: note.trim() }).eq('id', w.id)
+    const { error } = await supabase.from('insp_workshop').update({ exit_date: exit || null, work: work.trim(), reason_note: note.trim() }).eq('id', w.id)
     error ? setErr(error.message) : (onDone(), onClose())
   }
   return <div className="no-print fixed inset-0 z-[60] flex items-end justify-center bg-[#05070c]/80 backdrop-blur-sm sm:items-center sm:p-6"><div className="max-h-[92vh] w-full max-w-md overflow-y-auto rounded-t-3xl border border-white/10 bg-[#111a2a] sm:rounded-2xl">
     <div className="flex items-center justify-between border-b border-white/[0.07] p-5"><div><h2 className="text-lg font-semibold text-white">Salida y trabajos</h2><p className="mt-1 text-xs text-slate-500">Ingreso: {fmtD(w.entry_date)} · {w.reason}</p></div><button onClick={onClose} aria-label="Cerrar" className="text-slate-500 hover:text-white"><X className="size-5" /></button></div>
-    <div className="flex flex-col gap-4 p-5"><Lab t="Fecha de salida (vacío = sigue en taller)"><input type="date" className={inp} value={exit} onChange={e => setExit(e.target.value)} /></Lab><Lab t="Trabajos realizados"><textarea className={inp + ' h-28 py-3'} value={work} onChange={e => setWork(e.target.value)} placeholder="Ej. Cambio de aceite y filtros, revisión de frenos" /></Lab><Lab t="Taller / mecánico"><input className={inp} value={shop} onChange={e => setShop(e.target.value)} /></Lab><Lab t="Detalle del motivo"><input className={inp} value={note} onChange={e => setNote(e.target.value)} /></Lab>
+    <div className="flex flex-col gap-4 p-5"><Lab t="Fecha de salida (vacío = sigue en taller)"><input type="date" className={inp} value={exit} onChange={e => setExit(e.target.value)} /></Lab><Lab t="Trabajos realizados"><textarea className={inp + ' h-28 py-3'} value={work} onChange={e => setWork(e.target.value)} placeholder="Ej. Cambio de aceite y filtros, revisión de frenos" /></Lab><Lab t="Detalle del motivo"><input className={inp} value={note} onChange={e => setNote(e.target.value)} /></Lab>
       {err && <p className="text-xs text-red-300">{err}</p>}<div className="flex justify-end gap-2"><button onClick={onClose} className="px-3 text-xs text-slate-400">Cancelar</button><button onClick={save} className="rounded-xl px-4 py-2.5 text-xs font-bold text-[#0b0f17]" style={{ background: GREEN }}>Guardar</button></div></div></div></div>
 }
 
@@ -406,7 +406,7 @@ function WorkForm({ v, who, obs, onClose, onDone }: { v: V; who: string; obs: Ob
     if (isNaN(parseFloat(f.km))) return setErr('Ingresa el kilometraje de ingreso.')
     if (f.exit && f.exit < f.entry) return setErr('La salida no puede ser antes del ingreso.')
     setBusy(true)
-    const { data, error } = await supabase.from('insp_workshop').insert({ vehicle_id: v.id, entry_date: f.entry, exit_date: f.exit || null, km: parseFloat(f.km), reason: f.reason, reason_note: f.note.trim(), shop: f.shop.trim(), work: f.work.trim(), created_by_name: who }).select('id').single()
+    const { data, error } = await supabase.from('insp_workshop').insert({ vehicle_id: v.id, entry_date: f.entry, exit_date: f.exit || null, km: parseFloat(f.km), reason: f.reason, reason_note: f.note.trim(), shop: '', work: f.work.trim(), created_by_name: who }).select('id').single()
     if (error) { setErr(error.message); setBusy(false); return }
     onDone(data.id)
   }
@@ -417,7 +417,7 @@ function WorkForm({ v, who, obs, onClose, onDone }: { v: V; who: string; obs: Ob
     <p className="mt-1 text-sm text-slate-400">{v.name} · <span className="font-mono text-white">{v.plate}</span> · {v.driver}</p>
     <div className="frost-card mt-6 grid gap-4 p-5 sm:grid-cols-2">
       <Lab t="Fecha de ingreso"><input type="date" className={inp} value={f.entry} onChange={e => setF({ ...f, entry: e.target.value })} /></Lab><Lab t="Kilometraje de ingreso"><input type="number" inputMode="numeric" className={inp} value={f.km} onChange={e => setF({ ...f, km: e.target.value })} placeholder={String(v.odometer)} /></Lab>
-      <Lab t="Motivo"><select className={inp} value={f.reason} onChange={e => setF({ ...f, reason: e.target.value })}>{REASONS.map(r => <option key={r} className="bg-[#111a2a]">{r}</option>)}</select></Lab><Lab t="Taller / mecánico"><input className={inp} value={f.shop} onChange={e => setF({ ...f, shop: e.target.value })} /></Lab>
+      <Lab t="Motivo"><select className={inp} value={f.reason} onChange={e => setF({ ...f, reason: e.target.value })}>{REASONS.map(r => <option key={r} className="bg-[#111a2a]">{r}</option>)}</select></Lab>
       <div className="sm:col-span-2"><Lab t="Detalle del motivo"><input className={inp} value={f.note} onChange={e => setF({ ...f, note: e.target.value })} placeholder="Ej. ruido en el tren delantero" /></Lab></div>
       <div className="sm:col-span-2"><Lab t="Trabajos realizados (se puede completar después)"><textarea className={inp + ' h-24 py-3'} value={f.work} onChange={e => setF({ ...f, work: e.target.value })} /></Lab></div>
       <Lab t="Fecha de salida (si ya salió)"><input type="date" className={inp} value={f.exit} onChange={e => setF({ ...f, exit: e.target.value })} /></Lab></div>
@@ -438,7 +438,7 @@ function WorkReport({ w, v, onBack, onChanged, onDelete }: { w: Work; v?: V; onB
       <button onClick={() => window.print()} className="flex h-10 items-center gap-2 rounded-xl px-4 text-xs font-bold text-[#0b0f17]" style={{ background: GREEN }}><Printer className="size-4" />Imprimir / PDF</button></div>
     <div className="mx-auto max-w-3xl rounded-lg bg-white p-6 text-[12px] text-black sm:p-10">
       <div className="mb-4 flex items-end justify-between border-b-2 border-black pb-3"><p className="text-lg font-bold tracking-[0.15em]">CIAGRO SA</p><h1 className="text-right text-base font-bold uppercase">Orden de taller</h1></div>
-      <div className="grid gap-x-6 sm:grid-cols-2">{row('Placa', v?.plate)}{row('Vehículo', v?.name)}{row('Dueño / conductor', v?.driver)}{row('Área', v?.area)}{row('Fecha de ingreso', fmtD(w.entry_date))}{row('Fecha de salida', w.exit_date ? fmtD(w.exit_date) : 'Aún en taller')}{row('Km de ingreso', w.km != null ? w.km.toLocaleString('es-BO') + ' km' : '')}{row('Días en taller', `${days} día${days === 1 ? '' : 's'}${w.exit_date ? '' : ' (hasta hoy)'}`)}{row('Motivo', w.reason)}{row('Detalle', w.reason_note)}{row('Taller / mecánico', w.shop)}{row('Registrado por', w.created_by_name)}</div>
+      <div className="grid gap-x-6 sm:grid-cols-2">{row('Placa', v?.plate)}{row('Vehículo', v?.name)}{row('Dueño / conductor', v?.driver)}{row('Área', v?.area)}{row('Fecha de ingreso', fmtD(w.entry_date))}{row('Fecha de salida', w.exit_date ? fmtD(w.exit_date) : 'Aún en taller')}{row('Km de ingreso', w.km != null ? w.km.toLocaleString('es-BO') + ' km' : '')}{row('Días en taller', `${days} día${days === 1 ? '' : 's'}${w.exit_date ? '' : ' (hasta hoy)'}`)}{row('Motivo', w.reason)}{row('Detalle', w.reason_note)}{w.shop ? row('Taller / mecánico', w.shop) : null}{row('Registrado por', w.created_by_name)}</div>
       <div className="mt-4 break-inside-avoid"><p className="mb-1 font-semibold">Trabajos realizados</p><p className="min-h-24 whitespace-pre-wrap border border-gray-400 p-2">{w.work}</p></div>
       <div className="mt-12 grid grid-cols-2 gap-10 text-center break-inside-avoid"><div className="border-t border-black pt-1">Responsable del vehículo</div><div className="border-t border-black pt-1">Encargado de taller</div></div>
       <p className="mt-6 text-right text-[9px] text-gray-500">Registrado el {new Date(w.created_at).toLocaleString('es-BO')} · CIAGRO SA</p>
@@ -453,7 +453,7 @@ function Menu({ items }: { items: [string, () => void][] }) {
     {open && <><div className="fixed inset-0 z-10" onClick={() => setOpen(false)} /><div className="absolute right-0 z-20 mt-1 w-52 overflow-hidden rounded-xl border border-white/10 bg-[#111a2a] shadow-xl">{items.map(([l, f]) => <button key={l} onClick={() => { setOpen(false); f() }} className="block w-full px-4 py-3 text-left text-sm text-slate-200 hover:bg-white/5">{l}</button>)}</div></>}</div>
 }
 
-function Hoy({ readOnly, vs, ins, reqs, obs, wk, who, otherOverdue, onReload, openRep, onStart, openPend }: { readOnly?: boolean; vs: V[]; ins: Insp[]; reqs: Req[]; obs: Obs[]; wk: Work[]; who: string; otherOverdue: number; onReload: () => void; openRep: (id: string) => void; onStart: (v: V, k: Kind, hand?: boolean) => void; openPend: () => void }) {
+function Hoy({ batDue, readOnly, vs, ins, reqs, obs, wk, who, otherOverdue, onReload, openRep, onStart, openPend }: { batDue?: number; readOnly?: boolean; vs: V[]; ins: Insp[]; reqs: Req[]; obs: Obs[]; wk: Work[]; who: string; otherOverdue: number; onReload: () => void; openRep: (id: string) => void; onStart: (v: V, k: Kind, hand?: boolean) => void; openPend: () => void }) {
   const [f, setF] = useState<'todas' | 'falta' | 'pedida' | 'hecha'>('todas')
   const [q, setQ] = useState('')
   const cur = period()
@@ -466,7 +466,7 @@ function Hoy({ readOnly, vs, ins, reqs, obs, wk, who, otherOverdue, onReload, op
   const reds = obs.filter(o => o.priority === 'A' && vs.some(v => v.id === o.vehicle_id)).length
   const inShop = wk.filter(w => !w.exit_date && vs.some(v => v.id === w.vehicle_id)).length
   const mant = vs.filter(v => v.km_next != null && v.km_next - v.odometer <= 1000).length
-  const alerts = [reds && `${reds} pendiente${reds === 1 ? '' : 's'} en rojo`, inShop && `${inShop} en taller`, mant && `${mant} con mantenimiento cerca`, otherOverdue && `${otherOverdue} con inspección vencida`].filter((x): x is string => !!x)
+  const alerts = [reds && `${reds} pendiente${reds === 1 ? '' : 's'} en rojo`, inShop && `${inShop} en taller`, mant && `${mant} con mantenimiento cerca`, otherOverdue && `${otherOverdue} con inspección vencida`, batDue && `${batDue} batería${batDue === 1 ? '' : 's'} por cambiar`].filter((x): x is string => !!x)
   async function toggle(v: V, has: boolean) {
     const r = has ? await supabase.from('insp_requests').delete().eq('vehicle_id', v.id).eq('period', cur) : await supabase.from('insp_requests').insert({ vehicle_id: v.id, period: cur, requested_by: who })
     r.error ? alert(r.error.message) : onReload()
@@ -535,14 +535,101 @@ function TallerTab({ vs, wk, openWork, onNew, onReload }: { vs: V[]; wk: Work[];
   </div>
 }
 
-export default function Inspections({ isAdmin, readOnly = false, who }: { isAdmin: boolean; readOnly?: boolean; who: string }) {
+const addMonths = (iso: string, m: number) => { const d = new Date(iso + 'T00:00:00'); d.setMonth(d.getMonth() + m); return ymd(d) }
+const batDays = (b: Bat) => Math.round((Date.parse(b.expires_on) - Date.parse(today())) / 864e5)
+// La batería "actual" de cada camioneta es la última que se registró
+const latestBats = (bats: Bat[]) => { const m = new Map<string, Bat>(); [...bats].sort((a, b) => b.installed_on.localeCompare(a.installed_on) || b.created_at.localeCompare(a.created_at)).forEach(b => { if (!m.has(b.vehicle_id)) m.set(b.vehicle_id, b) }); return m }
+
+function BatForm({ vs, v0, who, onClose, onDone }: { vs: V[]; v0: V | null; who: string; onClose: () => void; onDone: () => void }) {
+  const [v, setV] = useState<V | null>(v0)
+  const [ph, setPh] = useState<{ blob: Blob; url: string } | null>(null)
+  const [inst, setInst] = useState(today())
+  const [months, setMonths] = useState(12)
+  const [exp, setExp] = useState(addMonths(today(), 12))
+  const [brand, setBrand] = useState('')
+  const [note, setNote] = useState('')
+  const [err, setErr] = useState('')
+  const [busy, setBusy] = useState(false)
+  const pick = async (f: File) => { try { const blob = await shrink(f); setPh({ blob, url: URL.createObjectURL(blob) }) } catch (e) { setErr((e as Error).message) } }
+  async function save() {
+    if (busy) return
+    if (!v) return setErr('Elige la placa de la camioneta.')
+    if (!ph) return setErr('Toma o elige la foto de la batería.')
+    if (!exp || exp <= inst) return setErr('El vencimiento debe ser después de la fecha de colocación.')
+    setBusy(true); setErr('')
+    const path = `${v.id}/bat-${crypto.randomUUID()}.jpg`
+    const up = await supabase.storage.from(BUCKET).upload(path, ph.blob, { contentType: 'image/jpeg' })
+    if (up.error) { setBusy(false); return setErr(up.error.message) }
+    const { error } = await supabase.from('insp_batteries').insert({ vehicle_id: v.id, photo: path, installed_on: inst, expires_on: exp, brand: brand.trim(), note: note.trim(), created_by_name: who })
+    setBusy(false)
+    if (error) return setErr(error.message)
+    onDone(); onClose()
+  }
+  return <div className="no-print fixed inset-0 z-[60] flex items-end justify-center bg-[#05070c]/80 backdrop-blur-sm sm:items-center sm:p-6"><div className="max-h-[94vh] w-full max-w-lg overflow-y-auto rounded-t-3xl border border-white/10 bg-[#111a2a] sm:rounded-2xl">
+    <div className="flex items-center justify-between border-b border-white/[0.07] p-5"><div><h2 className="text-lg font-semibold text-white">{v0 ? 'Batería cambiada' : 'Agregar batería'}</h2><p className="mt-1 text-xs text-slate-500">Elige la placa, saca la foto y anota cuándo vence</p></div><button onClick={onClose} aria-label="Cerrar" className="text-slate-500 hover:text-white"><X className="size-5" /></button></div>
+    <div className="flex flex-col gap-4 p-5">
+      <Lab t="Camioneta (placa)">{v ? <div className="flex items-center justify-between gap-2 rounded-xl border border-white/10 px-3 py-2.5 text-sm text-white"><span><b className="font-mono">{v.plate}</b> · {v.name}<span className="block text-[11px] text-slate-500">{v.driver}{v.area && ` · ${v.area}`}</span></span>{!v0 && <button onClick={() => setV(null)} className="text-xs text-slate-400 underline">Cambiar</button>}</div> : <VehPicker vs={vs} onPick={setV} />}</Lab>
+      <PhotoBtn label="Foto de la batería" p={ph ?? undefined} onPick={pick} req />
+      <div className="grid gap-4 sm:grid-cols-2"><Lab t="Fecha de colocación"><input type="date" className={inp} value={inst} onChange={e => { setInst(e.target.value); if (e.target.value) setExp(addMonths(e.target.value, months)) }} /></Lab><Lab t="Vence el"><input type="date" className={inp} value={exp} onChange={e => setExp(e.target.value)} /></Lab></div>
+      <div><p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500">Duración (garantía)</p><div className="flex flex-wrap gap-2">{[6, 12, 18, 24, 36].map(m => <button key={m} type="button" onClick={() => { setMonths(m); setExp(addMonths(inst, m)) }} className={`rounded-full border px-3 py-1.5 text-xs font-semibold ${months === m && exp === addMonths(inst, m) ? 'border-[#c6ff00] bg-[#c6ff00]/10 text-[#c6ff00]' : 'border-white/10 text-slate-400 hover:text-white'}`}>{m} meses</button>)}</div></div>
+      <div className="grid gap-4 sm:grid-cols-2"><Lab t="Marca (opcional)"><input className={inp} value={brand} onChange={e => setBrand(e.target.value)} /></Lab><Lab t="Nota (opcional)"><input className={inp} value={note} onChange={e => setNote(e.target.value)} /></Lab></div>
+      {err && <p className="text-xs text-red-300">{err}</p>}
+      <div className="flex justify-end gap-2"><button onClick={onClose} className="px-3 text-xs text-slate-400">Cancelar</button><button onClick={save} disabled={busy} className="rounded-xl px-4 py-2.5 text-xs font-bold text-[#0b0f17] disabled:opacity-50" style={{ background: GREEN }}>{busy ? 'Guardando…' : 'Guardar batería'}</button></div>
+    </div></div></div>
+}
+
+function Baterias({ vs, bats, readOnly, isAdmin, who, onReload }: { vs: V[]; bats: Bat[]; readOnly: boolean; isAdmin: boolean; who: string; onReload: () => void }) {
+  const [f, setF] = useState<'todas' | 'cambiar' | 'pronto' | 'vigente' | 'sin'>('todas')
+  const [form, setForm] = useState<V | 'new' | null>(null)
+  const [urls, setUrls] = useState<Record<string, string>>({})
+  const [big, setBig] = useState<string | null>(null)
+  const latest = latestBats(bats)
+  const rows = vs.filter(v => latest.has(v.id)).map(v => ({ v, b: latest.get(v.id)! })).sort((a, b) => batDays(a.b) - batDays(b.b))
+  const sin = vs.filter(v => !latest.has(v.id)).sort((a, b) => a.plate.localeCompare(b.plate))
+  const st = (b: Bat) => (batDays(b) < 0 ? 'cambiar' : batDays(b) <= 30 ? 'pronto' : 'vigente') as 'cambiar' | 'pronto' | 'vigente'
+  const n = (k: string) => rows.filter(r => st(r.b) === k).length
+  const shown = f === 'todas' ? rows : f === 'sin' ? [] : rows.filter(r => st(r.b) === f)
+  const photoKey = rows.map(r => r.b.photo).join('|')
+  useEffect(() => { const ps = rows.map(r => r.b.photo).filter(Boolean) as string[]; if (ps.length) supabase.storage.from(BUCKET).createSignedUrls(ps, 3600).then(({ data }) => data && setUrls(Object.fromEntries(data.map(d => [d.path ?? '', d.signedUrl])))) }, [photoKey])
+  const btn = 'h-8 rounded-lg border border-white/15 px-3 text-[11px] font-semibold text-slate-300 hover:bg-white/5'
+  async function del(b: Bat) {
+    if (!confirm('¿Eliminar este registro de batería? No se puede deshacer.')) return
+    const { error } = await supabase.from('insp_batteries').delete().eq('id', b.id)
+    error ? alert(error.message) : onReload()
+  }
+  const cambiar = rows.filter(r => st(r.b) === 'cambiar')
+  return <div>
+    <div className="flex flex-wrap items-center justify-between gap-2"><div><h3 className="text-lg font-semibold text-white">Baterías</h3><p className="text-xs text-slate-500">Primero las que hay que cambiar</p></div>{!readOnly && <button onClick={() => setForm('new')} className="flex h-10 items-center gap-1.5 rounded-xl px-4 text-xs font-bold text-[#0b0f17]" style={{ background: GREEN }}><Plus className="size-4" />Agregar batería</button>}</div>
+    {cambiar.length > 0 && <div className="mt-3 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-2.5 text-xs text-red-200">Para cambiar ya: <b>{cambiar.map(r => r.v.plate).join(', ')}</b></div>}
+    <div className="my-3 grid grid-cols-2 gap-2 sm:grid-cols-4">{([['cambiar', 'Cambiar ya', RED, n('cambiar')], ['pronto', 'Vence en 30 días', AMBER, n('pronto')], ['vigente', 'Vigentes', GREEN, n('vigente')], ['sin', 'Sin registrar', '#94a3b8', sin.length]] as const).map(([k, l, c, v]) => <button key={k} onClick={() => setF(f === k ? 'todas' : k)} className="frost-card p-3 text-left" style={f === k ? { borderColor: c } : undefined}><p className="text-[11px] text-slate-400">{l}</p><p className="text-2xl font-medium" style={{ color: c }}>{v}</p></button>)}</div>
+    <div className="flex flex-col gap-2">{shown.map(({ v, b }) => { const d = batDays(b), k = st(b), c = k === 'cambiar' ? RED : k === 'pronto' ? AMBER : GREEN
+      return <div key={v.id} className="frost-card flex flex-wrap items-center gap-3 p-3.5">
+        {b.photo && urls[b.photo] ? <button onClick={() => setBig(urls[b.photo!])} className="shrink-0"><img src={urls[b.photo]} alt="Batería" className="size-16 rounded-lg object-cover" /></button> : <span className="grid size-16 shrink-0 place-items-center rounded-lg bg-white/[0.05] text-slate-600"><Camera className="size-5" /></span>}
+        <div className="min-w-0 flex-1"><p className="text-sm text-white"><b className="font-mono">{v.plate}</b> · {v.name}</p><p className="text-[11px] text-slate-500">{v.driver}{v.area && ` · ${v.area}`}{b.brand && ` · ${b.brand}`}</p><p className="mt-1 text-[11px] text-slate-400">Colocada {fmtD(b.installed_on)} · vence {fmtD(b.expires_on)}{b.note && ` · ${b.note}`}</p></div>
+        <span className="rounded-md px-2 py-1 text-[11px] font-bold" style={{ background: c + '22', color: c }}>{k === 'cambiar' ? `Cambiar ya · vencida hace ${-d} día${d === -1 ? '' : 's'}` : k === 'pronto' ? `Vence en ${d} día${d === 1 ? '' : 's'}` : `Vigente · ${d} días`}</span>
+        {!readOnly && <button onClick={() => setForm(v)} className={btn}>Cambiada</button>}{isAdmin && !readOnly && <button onClick={() => del(b)} className={btn + ' !border-red-500/30 !text-red-300'}>Eliminar</button>}
+      </div> })}
+      {f === 'sin' && sin.map(v => <div key={v.id} className="frost-card flex items-center justify-between gap-3 p-3.5"><p className="text-sm text-white"><b className="font-mono">{v.plate}</b> · {v.name}<span className="block text-[11px] text-slate-500">{v.driver}{v.area && ` · ${v.area}`}</span></p>{!readOnly && <button onClick={() => setForm(v)} className={btn}>Registrar</button>}</div>)}
+      {f !== 'sin' && !shown.length && <p className="frost-card p-6 text-center text-sm text-slate-500">{rows.length ? 'No hay baterías en este grupo.' : 'Todavía no hay baterías registradas. Pulsa "Agregar batería".'}</p>}
+      {f === 'todas' && sin.length > 0 && <button onClick={() => setF('sin')} className="mt-1 text-xs text-slate-400 underline hover:text-white">Hay {sin.length} camioneta{sin.length === 1 ? '' : 's'} sin batería registrada. Ver cuáles</button>}
+    </div>
+    {big && <div className="no-print fixed inset-0 z-[70] grid place-items-center bg-black/85 p-4" onClick={() => setBig(null)}><img src={big} alt="Batería" className="max-h-full max-w-full rounded-xl" /></div>}
+    {form && <BatForm vs={vs} v0={form === 'new' ? null : form} who={who} onClose={() => setForm(null)} onDone={onReload} />}
+  </div>
+}
+
+export default function Inspections(
+{ isAdmin, readOnly = false, who }: { isAdmin: boolean; readOnly?: boolean; who: string }) {
   const [vs, setVs] = useState<V[]>([])
   const [ins, setIns] = useState<Insp[]>([])
   const [obs, setObs] = useState<Obs[]>([])
   const [owners, setOwners] = useState<Owner[]>([])
   const [wk, setWk] = useState<Work[]>([])
   const [reqs, setReqs] = useState<Req[]>([])
-  const [tab, setTab] = useState<'hoy' | 'veh' | 'taller' | 'inf'>('hoy')
+  const [tab, setTab] = useState<'hoy' | 'veh' | 'taller' | 'bat' | 'inf'>('hoy')
+  const [bats, setBats] = useState<Bat[]>([])
+  const loadBats = useCallback(async () => { const r = await supabase.from('insp_batteries').select('*').order('installed_on', { ascending: false }); setBats(r.error ? [] : ((r.data ?? []) as Bat[])) }, [])
+  useEffect(() => { loadBats() }, [loadBats])
   const [wfull, setWfull] = useState<Work | null>(null)
   const [scr, setScr] = useState<'list' | 'form' | 'hist' | 'rep' | 'matrix' | 'pend' | 'wform' | 'work'>('list')
   const [cur, setCur] = useState<V | null>(null)
@@ -624,14 +711,15 @@ export default function Inspections({ isAdmin, readOnly = false, who }: { isAdmi
       return <button key={x.id} onClick={() => openRep(x.id)} className="flex w-full items-center justify-between gap-3 p-4 text-left text-sm hover:bg-white/[0.03]"><span><b className="text-white">{fmtD(x.date)}</b> · <span className="capitalize">{KN[x.kind]}</span><span className="block text-xs text-slate-500">{x.inspector} · {(x.km ?? 0).toLocaleString('es-BO')} km</span></span><span className="flex items-center gap-3 text-xs">{m > 0 && <span className="text-red-300">{m} en Malo</span>}{r > 0 && <span className="text-amber-300">{r} en Regular</span>}{pn > 0 && <span className="text-yellow-200">{pn} pendiente{pn === 1 ? '' : 's'}</span>}{m + r + pn === 0 && <span className="text-[#c6ff00]">Sin fallas</span>}<FileText className="size-4 text-slate-500" /></span></button> })}
       {!ins.some(x => x.vehicle_id === cur.id) && <p className="p-8 text-center text-sm text-slate-600">Sin registros todavía.</p>}</div></div>
 
-  const allTabs = [['hoy', 'Hoy'], ['veh', 'Camionetas'], ['taller', 'Taller'], ['inf', 'Informes']] as const
+  const allTabs = [['hoy', 'Hoy'], ['veh', 'Camionetas'], ['taller', 'Taller'], ['bat', 'Baterías'], ['inf', 'Informes']] as const
+  const batDue = [...latestBats(bats).values()].filter(b => batDays(b) < 0 && vs.some(v => v.id === b.vehicle_id)).length
   const tabs = readOnly ? allTabs.filter(t => t[0] !== 'taller') : allTabs
   return <div className="no-print">
     <div className="mb-5"><p className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#c6ff00]">Flota</p><h2 className="mt-2 text-2xl font-semibold tracking-tight text-white sm:text-3xl">Inspecciones</h2></div>
     {err && <p className="mb-4 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-300">No se pudo cargar: {err}. ¿Ya ejecutaste los archivos .sql en Supabase?</p>}
     <div className="mb-5 flex gap-1 overflow-x-auto border-b border-white/[0.08]">{tabs.map(([k, l]) => <button key={k} onClick={() => setTab(k)} className={`whitespace-nowrap border-b-2 px-4 pb-3 text-sm font-semibold ${tab === k ? 'border-[#c6ff00] text-white' : 'border-transparent text-slate-500 hover:text-slate-300'}`}>{l}</button>)}</div>
 
-    {tab === 'hoy' && <Hoy readOnly={readOnly} vs={vs} ins={ins} reqs={reqs} obs={obs} wk={wk} who={who} otherOverdue={otherOverdue} onReload={load} openRep={id => { setCur(null); openRep(id) }} onStart={(v, k, h) => start(v, k, h)} openPend={() => setScr('pend')} />}
+    {tab === 'hoy' && <Hoy batDue={batDue} readOnly={readOnly} vs={vs} ins={ins} reqs={reqs} obs={obs} wk={wk} who={who} otherOverdue={otherOverdue} onReload={load} openRep={id => { setCur(null); openRep(id) }} onStart={(v, k, h) => start(v, k, h)} openPend={() => setScr('pend')} />}
 
     {tab === 'veh' && <div>
       <div className="mb-3 flex items-center gap-2"><div className="relative flex-1"><Search className="pointer-events-none absolute left-3 top-3.5 size-4 text-slate-500" /><input value={q} onChange={e => setQ(e.target.value)} placeholder="Buscar por placa, responsable o marca…" className={inp} style={{ paddingLeft: 40 }} /></div>{isAdmin && !readOnly && <button onClick={() => setVm('new')} className="flex h-11 shrink-0 items-center gap-1.5 rounded-xl px-4 text-xs font-bold text-[#0b0f17]" style={{ background: GREEN }}><Plus className="size-4" />Agregar</button>}</div>
@@ -645,6 +733,8 @@ export default function Inspections({ isAdmin, readOnly = false, who }: { isAdmi
           {left != null && left <= 2000 && <p className="mt-1 text-[11px]" style={{ color: mc }}>Mantenimiento: {left > 0 ? `faltan ${left.toLocaleString('es-BO')} km` : `pasado por ${Math.abs(left).toLocaleString('es-BO')} km`}</p>}
           <div className="mt-3 flex gap-2">{readOnly ? <button onClick={() => { setCur(v); setScr('hist') }} className="h-10 flex-1 rounded-xl border border-white/15 text-xs font-bold text-white hover:bg-white/5">Ver historial e informes</button> : <><button onClick={() => start(v, 'inspeccion')} className="h-10 flex-1 rounded-xl text-xs font-bold text-[#0b0f17]" style={{ background: GREEN }}>Inspeccionar</button><Menu items={items} /></>}</div></div> })}</div>
     </div>}
+
+    {tab === 'bat' && <Baterias vs={vs} bats={bats} readOnly={readOnly} isAdmin={isAdmin} who={who} onReload={loadBats} />}
 
     {tab === 'taller' && <TallerTab vs={vs} wk={wk} openWork={id => { setCur(null); openWorkId(id) }} onNew={v => { setCur(v); setScr('wform') }} onReload={load} />}
 

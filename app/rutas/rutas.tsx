@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { ArrowLeft, Pencil, Plus, Printer, Search, Trash2, X } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { buildHojaXlsx, type HRoute } from '@/lib/hoja-xlsx'
+import { FIRMAS } from '@/lib/firmas'
 
 export type Tech = { id: string; name: string; area: string; phone: string; active: boolean; off_from: string | null; off_to: string | null; off_reason: string }
 export type Veh = { id: string; name: string; plate: string; driver: string; area: string; odometer: number; km_next: number | null }
@@ -22,7 +23,6 @@ const inp = 'h-11 w-full rounded-xl border border-white/10 bg-white/[0.04] px-3 
 const btn = 'h-9 rounded-lg border border-white/15 px-3 text-xs font-semibold text-slate-300 hover:bg-white/5'
 const DN = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom']
 
-const FIRMAS = [['GUIDO MORENO', 'SUBGERENTE SERVICIO TEC.'], ['NICOLAS FAREL', 'JEFE DE TALLER'], ['YEYSON BASTO', 'ASIS. PROGRAM. SERV. TEC.']]
 const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 const today = () => ymd(new Date())
 const fmtD = (s?: string | null) => (s ? s.slice(0, 10).split('-').reverse().join('/') : '—')
@@ -92,20 +92,22 @@ function RouteForm({ r, c }: { r: Route | null; c: Ctx }) {
     }
   }
   const [newSup, setNewSup] = useState('')
+  const [newTech, setNewTech] = useState('')
   // Agrega un nombre nuevo de apoyo (queda guardado en Técnicos) o elige uno que ya existe
-  async function addSup() {
-    const name = newSup.trim().replace(/\s+/g, ' ')
+  async function addSup(asTech = false) {
+    const name = (asTech ? newTech : newSup).trim().replace(/\s+/g, ' ')
     if (!name) return
     const ex = techs.find(t => norm(t.name) === norm(name))
     if (ex) {
       if (!ex.active) return setE('Ese nombre ya existe pero está inactivo. Actívalo en la pestaña Técnicos.')
-      if (ex.id !== d.tech_id && !d.support.includes(ex.id)) setD({ ...d, support: [...d.support, ex.id] })
-      return setNewSup('')
+      if (asTech) setD({ ...d, tech_id: ex.id, support: d.support.filter(i => i !== ex.id) })
+      else if (ex.id !== d.tech_id && !d.support.includes(ex.id)) setD({ ...d, support: [...d.support, ex.id] })
+      return asTech ? setNewTech('') : setNewSup('')
     }
     const { data, error } = await supabase.from('rt_technicians').insert({ name, area: 'Apoyo' }).select('id').single()
     if (error || !data) return setE(error?.message ?? 'No se pudo agregar el nombre.')
     await load()
-    setD(x => ({ ...x, support: [...x.support, data.id] })); setNewSup(''); setE('')
+    setD(x => asTech ? { ...x, tech_id: data.id } : { ...x, support: [...x.support, data.id] }); asTech ? setNewTech('') : setNewSup(''); setE('')
   }
   const toggleSup = (id: string) => setD({ ...d, support: d.support.includes(id) ? d.support.filter(x => x !== id) : [...d.support, id] })
   return <div className="no-print mx-auto max-w-2xl">
@@ -113,9 +115,9 @@ function RouteForm({ r, c }: { r: Route | null; c: Ctx }) {
     <h2 className="text-2xl font-semibold text-white">{r ? `Editar ruta ${r.number}` : 'Nueva ruta'}</h2>
     <div className="frost-card mt-5 grid gap-4 p-5 sm:grid-cols-2">
       <div className="sm:col-span-2"><Lab t="Nº de ruta (hoja)"><input type="number" inputMode="numeric" className={inp} value={d.num} onChange={x => setD({ ...d, num: x.target.value })} /></Lab><p className="mt-1 text-[11px] text-slate-500">Se propone el siguiente número. Puedes cambiarlo para seguir con el de tu Excel; la próxima ruta continuará desde ahí.</p></div>
-      <Lab t="Técnico asignado"><select className={inp} value={d.tech_id} onChange={x => setD({ ...d, tech_id: x.target.value })}><option value="" className="bg-[#111a2a]">Elegir…</option>{act.map(t => { const s = techState(t, d.depart_date); return <option key={t.id} value={t.id} className="bg-[#111a2a]">{t.name} · {s.l}</option> })}</select></Lab>
+      <Lab t="Técnico asignado"><select className={inp} value={d.tech_id} onChange={x => setD({ ...d, tech_id: x.target.value })}><option value="" className="bg-[#111a2a]">Elegir…</option>{act.map(t => { const s = techState(t, d.depart_date); return <option key={t.id} value={t.id} className="bg-[#111a2a]">{t.name} · {s.l}</option> })}</select><div className="mt-2 flex gap-2"><input value={newTech} onChange={x => setNewTech(x.target.value)} onKeyDown={x => { if (x.key === 'Enter') { x.preventDefault(); addSup(true) } }} placeholder="¿No está en la lista? Escribe el nombre para agregarlo…" className={inp} /><button type="button" onClick={() => addSup(true)} className="shrink-0 rounded-xl border border-[#c6ff00]/40 px-4 text-xs font-bold text-[#c6ff00] hover:bg-[#c6ff00]/10">Agregar</button></div></Lab>
       <Lab t="Camioneta"><select className={inp} value={d.transport === 'Bus' ? '__bus__' : d.vehicle_id} onChange={x => x.target.value === '__bus__' ? setD({ ...d, vehicle_id: '', transport: 'Bus' }) : setD({ ...d, vehicle_id: x.target.value, transport: '' })}><option value="" className="bg-[#111a2a]">Elegir…</option><option value="__bus__" className="bg-[#111a2a]">Bus (sin camioneta)</option>{[...vehs].sort((a, b) => Number(b.area === 'Servicio') - Number(a.area === 'Servicio') || a.plate.localeCompare(b.plate)).map(v => <option key={v.id} value={v.id} className="bg-[#111a2a]">{v.plate} · {v.name} · {vehState(v, d.depart_date).l}</option>)}</select></Lab>
-      <div className="sm:col-span-2"><Lab t="Técnicos de apoyo"><div className="flex flex-wrap gap-2">{act.filter(t => t.id !== d.tech_id).map(t => <button type="button" key={t.id} onClick={() => toggleSup(t.id)} className={`rounded-full border px-3 py-1.5 text-xs font-semibold ${d.support.includes(t.id) ? 'border-[#c6ff00] bg-[#c6ff00]/10 text-[#c6ff00]' : 'border-white/10 text-slate-400'}`}>{t.name}</button>)}</div><div className="mt-3 flex gap-2"><input value={newSup} onChange={x => setNewSup(x.target.value)} onKeyDown={x => { if (x.key === 'Enter') { x.preventDefault(); addSup() } }} placeholder="Agregar otro nombre de apoyo…" className={inp} /><button type="button" onClick={addSup} className="shrink-0 rounded-xl border border-[#c6ff00]/40 px-4 text-xs font-bold text-[#c6ff00] hover:bg-[#c6ff00]/10">Agregar</button></div></Lab></div>
+      <div className="sm:col-span-2"><Lab t="Técnicos de apoyo"><div className="flex flex-wrap gap-2">{act.filter(t => t.id !== d.tech_id).map(t => <button type="button" key={t.id} onClick={() => toggleSup(t.id)} className={`rounded-full border px-3 py-1.5 text-xs font-semibold ${d.support.includes(t.id) ? 'border-[#c6ff00] bg-[#c6ff00]/10 text-[#c6ff00]' : 'border-white/10 text-slate-400'}`}>{t.name}</button>)}</div><div className="mt-3 flex gap-2"><input value={newSup} onChange={x => setNewSup(x.target.value)} onKeyDown={x => { if (x.key === 'Enter') { x.preventDefault(); addSup(false) } }} placeholder="Agregar otro nombre de apoyo…" className={inp} /><button type="button" onClick={() => addSup(false)} className="shrink-0 rounded-xl border border-[#c6ff00]/40 px-4 text-xs font-bold text-[#c6ff00] hover:bg-[#c6ff00]/10">Agregar</button></div></Lab></div>
       <Lab t="Fecha de salida"><input type="date" className={inp} value={d.depart_date} onChange={x => setD({ ...d, depart_date: x.target.value })} /></Lab><Lab t="Hora de salida"><input type="time" className={inp} value={d.depart_time} onChange={x => setD({ ...d, depart_time: x.target.value })} /></Lab>
       <Lab t="Retorno estimado"><input type="date" className={inp} value={d.return_date} onChange={x => setD({ ...d, return_date: x.target.value })} /></Lab><Lab t={`Días laborales${auto != null ? ` (calculado: ${auto})` : ''}`}><input type="number" className={inp} value={d.days} placeholder={auto != null ? String(auto) : ''} onChange={x => setD({ ...d, days: x.target.value })} /></Lab>
       <Lab t="Efectivo asignado (Bs)"><input type="number" inputMode="decimal" className={inp} value={d.cash} onChange={x => setD({ ...d, cash: x.target.value })} /></Lab><Lab t="Observaciones"><TextIn value={d.notes} onChange={v => setD({ ...d, notes: v })} /></Lab>
@@ -317,7 +319,7 @@ export function RouteSheet({ r, techs, veh, visits, onBack }: { r: Route; techs:
           <table className="rs-table w-full border-collapse" style={{ tableLayout: 'fixed', fontSize: 11 }}><colgroup>{[2.5, 7.5, 5.5, 6, 5.5, 6.5, 4.5, 8, 7.5, 11.5, 6.3, 5.7, 4, 6, 6.5, 6.5].map((w, i) => <col key={i} style={{ width: w + '%' }} />)}</colgroup><thead><tr className="bg-gray-200">{['Nº', 'Cliente', 'Marca', 'Máquina', 'Modelo', 'F. llamada', 'Zona', 'Contacto', 'Punto de encuentro', 'Trabajo solicitado', 'Garantía', 'Crédito', 'Prior.', 'Monto Bs', 'F. pago', 'F. visita'].map(h => <th key={h} className={cell + ' text-left'}>{h}</th>)}</tr></thead>
             <tbody>{Array.from({ length: Math.max(5, rows.length) }, (_, i) => { const v = rows[i]; return <tr key={i} style={{ height: '8.5mm' }}><td className={cell}>{i + 1}</td>{v ? <><td className={cell}>{v.client}</td><td className={cell}>{v.brand}</td><td className={cell}>{v.machine}</td><td className={cell}>{v.model}</td><td className={cell + ' whitespace-nowrap'}>{fmtS(v.call_date)}</td><td className={cell}>{v.zone}</td><td className={cell}>{v.contact}</td><td className={cell}>{v.meeting_point}</td><td className={cell + ' whitespace-pre-wrap'}>{v.job}</td><td className={cell}>{v.warranty ? 'SI' : 'NO'}</td><td className={cell}>{v.credit ? 'SI' : 'NO'}</td><td className={cell + ' keep-bg text-center font-bold'} style={{ '--bg': PRI[v.priority], background: PRI[v.priority] } as React.CSSProperties}>{v.priority}</td><td className={cell}>{v.pay_status === 'pagado' && v.pay_method === 'saldo' ? 'SALDO A FAVOR' : v.amount != null && v.pay_status !== 'pendiente' ? v.amount.toLocaleString('es-BO') : '-'}</td><td className={cell + ' whitespace-nowrap'}>{fmtS(v.paid_date)}</td><td className={cell + ' whitespace-nowrap'}>{fmtS(v.visit_date)}</td></> : Array.from({ length: 15 }, (_, k) => <td key={k} className={cell}>&nbsp;</td>)}</tr> })}</tbody></table>
           {r.notes && <p className="mt-2"><b>Observaciones:</b> {r.notes}</p>}
-          <div className="mt-10 grid grid-cols-3 gap-12 text-center">{FIRMAS.map(([n, c]) => <div key={n} className="border-t border-black pt-1"><b>{n}</b><br /><span className="text-xs">{c}</span></div>)}</div>
+          <div className="mt-10 grid gap-8 text-center" style={{ gridTemplateColumns: `repeat(${FIRMAS.length}, minmax(0, 1fr))` }}>{FIRMAS.map(([n, c]) => <div key={n} className="border-t border-black pt-1"><b>{n}</b><br /><span className="text-xs">{c || '\u00a0'}</span></div>)}</div>
         </div>
       </div>
     </div></div>

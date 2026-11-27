@@ -1,5 +1,6 @@
 // Genera el libro de Excel de las hojas de ruta con el MISMO formato que "HOJA DE RUTA - SEMANA 42.xlsx".
 import { LOGO_B64, THEME, TPL, VML } from './hoja-template'
+import { FIRMAS } from './firmas'
 
 export type HVisit = { client: string; brand: string; machine: string; model: string; callDate: string | null; zone: string; contact: string; meet: string; job: string; warranty: boolean; credit: boolean; priority: number; amount: number | null; amountText?: string; paidDate: string | null; visitDate: string | null }
 export type HRoute = { week: number; year: number; number: number; tech: string; support: string; plate: string; departDate: string; departTime: string | null; returnDate: string | null; cash: number; workDays: number | null; visits: HVisit[] }
@@ -20,6 +21,18 @@ const rowOf = new Map(TROWS.map(r => [r.r, r]))
 const first = rowOf.get(11)!, styleOfCol = new Map(first.cells.map(c => [col(c.r), c.s]))
 const colW: Record<string, number> = { D: 22, E: 13.9, F: 20.3, G: 13, I: 8.6, J: 14, K: 19.3, L: 24.9 }
 
+const letter = (i: number) => String.fromCharCode(64 + i)
+const colWidth = (i: number) => TPL.cols.find(c => i >= c.min && i <= c.max)?.width ?? 11
+// Reparte las columnas D..R en tantos bloques de firma como firmantes haya, de ancho parecido
+function sigBlocks(n: number): [number, number][] {
+  const idx = Array.from({ length: 15 }, (_, k) => k + 4), total = idx.reduce((a, i) => a + colWidth(i), 0), out: [number, number][] = []
+  let start = 4, acc = 0
+  for (const i of idx) { acc += colWidth(i); if (out.length < n - 1 && acc >= (total / n) * (out.length + 1)) { out.push([start, i]); start = i + 1 } }
+  out.push([start, 18])
+  // La línea de firma no ocupa la última columna de cada bloque, para que haya un espacio entre una firma y la siguiente
+  return out.map(([a, b], k): [number, number] => [a, k < out.length - 1 && b > a ? b - 1 : b])
+}
+
 function cellXml(ref: string, s: number, val: Val): string {
   if (val === null || val === undefined || val === '') return `<c r="${ref}" s="${s}"/>`
   return typeof val === 'number' ? `<c r="${ref}" s="${s}"><v>${val}</v></c>` : `<c r="${ref}" s="${s}" t="inlineStr"><is><t xml:space="preserve">${esc(val)}</t></is></c>`
@@ -30,6 +43,16 @@ function sheetXml(r: HRoute, vs: HVisit[], from: number): string {
   const rows = TROWS.map(row => {
     let ht = row.ht
     const k = row.r - 11, filled = k >= 0 && k < 6 && vs[k]
+    if (row.r >= 23 && row.r <= 25) {
+      const bl = sigBlocks(FIRMAS.length)
+      const cells = Array.from({ length: 17 }, (_, k) => k + 2).map(ci => {
+        const ref = letter(ci) + row.r, bi = bl.findIndex(([a, b]) => ci >= a && ci <= b)
+        if (bi < 0 || row.r === 23) return cellXml(ref, 17, null)
+        const first = ci === bl[bi][0]
+        return row.r === 24 ? cellXml(ref, 86, first ? FIRMAS[bi][0] : null) : cellXml(ref, 82, first ? FIRMAS[bi][1] : null)
+      }).join('')
+      return `<row r="${row.r}">${cells}</row>`
+    }
     const cells = row.cells.map(c => {
       const L = col(c.r)
       if (row.r < 11) return c.r in head ? cellXml(c.r, c.s, head[c.r]) : cellXml(c.r, c.s, c.v ?? c.n)
@@ -45,8 +68,9 @@ function sheetXml(r: HRoute, vs: HVisit[], from: number): string {
     if (filled) { const q = vs[k]; const lines = Math.max(1, ...[[q.client, 'D'], [q.brand, 'E'], [q.machine, 'F'], [q.model, 'G'], [q.zone, 'I'], [q.contact, 'J'], [q.meet, 'K'], [q.job, 'L']].map(([t, L]) => Math.ceil(String(t).length / (colW[L] * 0.9)))); ht = Math.min(120, Math.max(31.5, 15.75 * lines)) }
     return `<row r="${row.r}"${ht ? ` ht="${ht}" customHeight="1"` : ''}${row.s ? ` s="${row.s}" customFormat="1"` : ''}>${cells}</row>`
   }).join('')
+  const merges = [...TPL.merges.filter(m => !/^[A-Z]+(24|25):[A-Z]+(24|25)$/.test(m)), ...sigBlocks(FIRMAS.length).flatMap(([a, b]) => [`${letter(a)}24:${letter(b)}24`, `${letter(a)}25:${letter(b)}25`])]
   const cols = TPL.cols.map(c => `<col min="${c.min}" max="${c.max}" width="${c.width}"${c.style ? ` style="${c.style}"` : ''} customWidth="1"/>`).join('')
-  return `${H}<worksheet xmlns="${NS}" xmlns:r="${R}"><sheetPr><tabColor theme="0"/><pageSetUpPr fitToPage="1"/></sheetPr><dimension ref="B1:R25"/><sheetViews><sheetView zoomScaleNormal="100" workbookViewId="0"/></sheetViews><sheetFormatPr baseColWidth="10" defaultRowHeight="15"/><cols>${cols}</cols><sheetData>${rows}</sheetData><mergeCells count="${TPL.merges.length}">${TPL.merges.map(m => `<mergeCell ref="${m}"/>`).join('')}</mergeCells><printOptions horizontalCentered="1" verticalCentered="1"/>${TPL.pageMargins}<pageSetup scale="58" orientation="landscape"/>${TPL.headerFooter}<legacyDrawingHF r:id="rId1"/></worksheet>`
+  return `${H}<worksheet xmlns="${NS}" xmlns:r="${R}"><sheetPr><tabColor theme="0"/><pageSetUpPr fitToPage="1"/></sheetPr><dimension ref="B1:R25"/><sheetViews><sheetView zoomScaleNormal="100" workbookViewId="0"/></sheetViews><sheetFormatPr baseColWidth="10" defaultRowHeight="15"/><cols>${cols}</cols><sheetData>${rows}</sheetData><mergeCells count="${merges.length}">${merges.map(m => `<mergeCell ref="${m}"/>`).join('')}</mergeCells><printOptions horizontalCentered="1" verticalCentered="1"/>${TPL.pageMargins}<pageSetup scale="58" orientation="landscape"/>${TPL.headerFooter}<legacyDrawingHF r:id="rId1"/></worksheet>`
 }
 
 function crc32(b: Uint8Array) { let c = 0xffffffff; for (let i = 0; i < b.length; i++) { c ^= b[i]; for (let k = 0; k < 8; k++) c = c & 1 ? (c >>> 1) ^ 0xedb88320 : c >>> 1 } return (c ^ 0xffffffff) >>> 0 }

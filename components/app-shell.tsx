@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { ClipboardCheck, Fuel, LayoutDashboard, LogOut, Menu, Route as RouteIcon, Users, Wrench } from 'lucide-react'
+import { BarChart3, ClipboardCheck, Fuel, LayoutDashboard, LogOut, Menu, Route as RouteIcon, Users, Wrench } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import ProfileName from './profile-name'
 
@@ -16,6 +16,7 @@ export default function AppShell({ active, email, userId, mods, isAdmin, who, on
     { k: 'inspecciones', href: '/inspecciones', label: mods.includes('inspecciones') ? 'Inspecciones y taller' : 'Inspecciones', Icon: ClipboardCheck, show: mods.includes('inspecciones') || mods.includes('inspecciones_ver') },
     { k: 'rutas', href: '/rutas', label: 'Rutas de servicio', Icon: RouteIcon, show: mods.includes('rutas') },
     { k: 'preparacion', href: '/preparacion', label: 'Preparación', Icon: Wrench, show: mods.includes('tractores') || mods.includes('implementos') },
+    { k: 'metricas', href: '/metricas', label: 'Métricas', Icon: BarChart3, show: mods.includes('metricas') },
     { k: 'usuarios', href: '/usuarios', label: 'Usuarios y permisos', Icon: Users, show: isAdmin },
   ].filter(i => i.show)
   return <main className="print-root min-h-screen bg-[#0b0f17] text-slate-200">

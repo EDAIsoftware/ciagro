@@ -1,7 +1,7 @@
 -- EDAI · Permiso "Inspecciones (solo ver)": una persona que ve las inspecciones y sus informes, sin editar nada y sin ver el taller. Seguro de repetir.
 alter table user_modules drop constraint if exists user_modules_module_check;
 alter table user_modules add constraint user_modules_module_check
-  check (module in ('combustible','inspecciones','inspecciones_ver','rutas','tractores','implementos'));
+  check (module in ('combustible','inspecciones','inspecciones_ver','rutas','tractores','implementos','metricas'));
 
 drop policy if exists "ver insp_vehicles" on insp_vehicles;
 create policy "ver insp_vehicles" on insp_vehicles for select to authenticated using (has_module('inspecciones') or has_module('rutas') or has_module('inspecciones_ver'));

@@ -330,7 +330,7 @@ on conflict (name) do nothing;
 -- 1. MÓDULOS: combustible, inspecciones, rutas, tractores, implementos
 alter table user_modules drop constraint if exists user_modules_module_check;
 alter table user_modules add constraint user_modules_module_check
-  check (module in ('combustible','inspecciones','inspecciones_ver','rutas','tractores','implementos'));
+  check (module in ('combustible','inspecciones','inspecciones_ver','rutas','tractores','implementos','metricas'));
 
 -- Los usuarios que ya existen conservan su acceso actual a combustible e inspecciones
 insert into user_modules (user_id, module)
@@ -340,7 +340,7 @@ on conflict do nothing;
 create or replace function my_modules() returns text[]
 language sql security definer stable set search_path = '' as $$
   select case when public.is_admin()
-    then array['combustible','inspecciones','rutas','tractores','implementos']
+    then array['combustible','inspecciones','rutas','tractores','implementos','metricas']
     else coalesce((select array_agg(module) from public.user_modules where user_id = auth.uid()), '{}'::text[]) end;
 $$;
 
@@ -606,7 +606,7 @@ alter table rt_requests add constraint rt_requests_pay_method_check check (pay_m
 -- EDAI · Permiso "Inspecciones (solo ver)": una persona que ve las inspecciones y sus informes, sin editar nada y sin ver el taller. Seguro de repetir.
 alter table user_modules drop constraint if exists user_modules_module_check;
 alter table user_modules add constraint user_modules_module_check
-  check (module in ('combustible','inspecciones','inspecciones_ver','rutas','tractores','implementos'));
+  check (module in ('combustible','inspecciones','inspecciones_ver','rutas','tractores','implementos','metricas'));
 
 drop policy if exists "ver insp_vehicles" on insp_vehicles;
 create policy "ver insp_vehicles" on insp_vehicles for select to authenticated using (has_module('inspecciones') or has_module('rutas') or has_module('inspecciones_ver'));
@@ -656,3 +656,23 @@ drop policy if exists "admin edita baterias" on insp_batteries;
 create policy "admin edita baterias" on insp_batteries for update to authenticated using (is_admin()) with check (is_admin());
 drop policy if exists "admin borra baterias" on insp_batteries;
 create policy "admin borra baterias" on insp_batteries for delete to authenticated using (is_admin());
+
+-- ============ metricas.sql ============
+-- EDAI · Panel de métricas (combustible y rutas): permiso nuevo y lectura de los datos que grafica. Seguro de repetir.
+-- Quien tenga este permiso ve las gráficas y puede LEER (no editar) los datos de combustible y de rutas.
+alter table user_modules drop constraint if exists user_modules_module_check;
+alter table user_modules add constraint user_modules_module_check
+  check (module in ('combustible','inspecciones','inspecciones_ver','rutas','tractores','implementos','metricas'));
+
+drop policy if exists "metricas ver vehiculos" on vehicles;
+create policy "metricas ver vehiculos" on vehicles for select to authenticated using (has_module('metricas'));
+drop policy if exists "metricas ver cargas" on loads;
+create policy "metricas ver cargas" on loads for select to authenticated using (has_module('metricas'));
+drop policy if exists "metricas ver salidas" on transfers;
+create policy "metricas ver salidas" on transfers for select to authenticated using (has_module('metricas'));
+drop policy if exists "metricas ver rutas" on rt_routes;
+create policy "metricas ver rutas" on rt_routes for select to authenticated using (has_module('metricas'));
+drop policy if exists "metricas ver solicitudes" on rt_requests;
+create policy "metricas ver solicitudes" on rt_requests for select to authenticated using (has_module('metricas'));
+drop policy if exists "metricas ver tecnicos" on rt_technicians;
+create policy "metricas ver tecnicos" on rt_technicians for select to authenticated using (has_module('metricas'));

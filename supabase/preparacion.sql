@@ -4,7 +4,7 @@
 -- 1. MÓDULOS: combustible, inspecciones, rutas, tractores, implementos
 alter table user_modules drop constraint if exists user_modules_module_check;
 alter table user_modules add constraint user_modules_module_check
-  check (module in ('combustible','inspecciones','inspecciones_ver','rutas','tractores','implementos'));
+  check (module in ('combustible','inspecciones','inspecciones_ver','rutas','tractores','implementos','metricas'));
 
 -- Los usuarios que ya existen conservan su acceso actual a combustible e inspecciones
 insert into user_modules (user_id, module)
@@ -14,7 +14,7 @@ on conflict do nothing;
 create or replace function my_modules() returns text[]
 language sql security definer stable set search_path = '' as $$
   select case when public.is_admin()
-    then array['combustible','inspecciones','rutas','tractores','implementos']
+    then array['combustible','inspecciones','rutas','tractores','implementos','metricas']
     else coalesce((select array_agg(module) from public.user_modules where user_id = auth.uid()), '{}'::text[]) end;
 $$;
 
